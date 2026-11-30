@@ -7,6 +7,14 @@
 
 ---
 
+## 🌐 Live Deployment
+
+- **Production URL**: [https://frontend-murex-three-37.vercel.app](https://frontend-murex-three-37.vercel.app)
+- **Deployment Platform**: Vercel (SPA routing configured via `vercel.json`)
+- **Backend & Database**: [Supabase Cloud](https://supabase.com) (PostgreSQL + Supabase Auth)
+
+---
+
 ## 🌟 Overview
 
 **OOTD** is a full-stack, local-first virtual fitting room application. Users can upload a photo of themselves and any clothing item (or simply paste a link from an e-commerce store), and the on-device diffusion model synthesizes a photorealistic preview of them wearing the outfit.
