@@ -159,12 +159,6 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
 
   const handleGoogleSignIn = async () => {
     setErrorMessage('');
-    if (!isSupabaseConfigured || !supabase) {
-      setErrorMessage('Please connect your Supabase project using the "Supabase Setup" button above to enable Google Sign-In.');
-      setShowConfig(true);
-      return;
-    }
-
     try {
       setLoading(true);
       const { error } = await supabase.auth.signInWithOAuth({
@@ -188,63 +182,9 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
           <span className="auth-kicker-dot"></span>
           <span>{isSignUp ? 'New Member Registration' : 'Member Sign In'}</span>
           <span className="auth-kicker-badge">
-            {isSupabaseConfigured ? '⚡ Supabase Auth' : 'OOTD Database'}
+            ⚡ Supabase Auth
           </span>
-          <button
-            type="button"
-            className="btn-supabase-settings-toggle"
-            onClick={() => setShowConfig(!showConfig)}
-            title="Configure Supabase Project Credentials"
-          >
-            <Settings size={14} />
-            <span>Supabase Setup</span>
-          </button>
         </div>
-
-        {/* Supabase Config Drawer */}
-        {showConfig && (
-          <div className="auth-supabase-config-card">
-            <div className="config-head">
-              <Database size={16} />
-              <h4>Connect Your Supabase Project</h4>
-            </div>
-            <p className="config-hint">
-              Paste your Supabase Project URL and Anon/Public API Key from your Supabase Dashboard:
-            </p>
-            <form onSubmit={handleSaveConfig} className="config-form">
-              <div className="config-field">
-                <label>Project URL</label>
-                <input
-                  type="url"
-                  placeholder="https://xyzcompany.supabase.co"
-                  value={customSupabaseUrl}
-                  onChange={(e) => setCustomSupabaseUrl(e.target.value)}
-                />
-              </div>
-              <div className="config-field">
-                <label>Anon Public API Key</label>
-                <input
-                  type="password"
-                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
-                  value={customSupabaseKey}
-                  onChange={(e) => setCustomSupabaseKey(e.target.value)}
-                />
-              </div>
-              <div className="config-actions">
-                <button type="submit" className="btn-ink btn-save-config">
-                  {configSaved ? '✓ Saved!' : 'Save & Connect Supabase'}
-                </button>
-                <button
-                  type="button"
-                  className="btn-cancel-config"
-                  onClick={() => setShowConfig(false)}
-                >
-                  Close
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
 
         {/* Card Body */}
         <div className="auth-card">

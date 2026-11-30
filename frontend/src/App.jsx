@@ -268,6 +268,13 @@ export default function App() {
   };
 
   const runTryOn = async () => {
+    // Require user to be logged in before trying on
+    if (!user) {
+      setAuthMode('login');
+      navigateTo('auth');
+      return;
+    }
+
     if (!personImage || !garmentImage) {
       setStatusText('Please provide both a person photo and a garment photo.');
       return;
@@ -862,11 +869,17 @@ export default function App() {
                 type="button"
                 className="btn-ink btn-block"
                 id="generateBtn"
-                disabled={loading || !personImage || !garmentImage}
+                disabled={loading || (user && (!personImage || !garmentImage))}
                 onClick={runTryOn}
               >
                 {loading && <span className="spinner"></span>}
-                <span>{loading ? 'Creating Your Look...' : 'Try on Outfit'}</span>
+                <span>
+                  {loading
+                    ? 'Creating Your Look...'
+                    : !user
+                    ? 'Sign In to Try On'
+                    : 'Try on Outfit'}
+                </span>
               </button>
 
               {loading ? (
