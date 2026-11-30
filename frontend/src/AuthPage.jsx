@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { User, Mail, Lock, Eye, EyeOff, ArrowRight, Sparkles, CheckCircle2, ShieldCheck, Database, Settings } from 'lucide-react';
+import { User, Mail, Lock, Eye, EyeOff, ArrowRight, Sparkles, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavigate }) {
@@ -12,27 +12,6 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-
-  // Supabase connection configuration panel toggle
-  const [showConfig, setShowConfig] = useState(false);
-  const [customSupabaseUrl, setCustomSupabaseUrl] = useState(() => localStorage.getItem('ootd_supabase_url') || '');
-  const [customSupabaseKey, setCustomSupabaseKey] = useState(() => localStorage.getItem('ootd_supabase_key') || '');
-  const [configSaved, setConfigSaved] = useState(false);
-
-  const handleSaveConfig = (e) => {
-    e.preventDefault();
-    if (customSupabaseUrl.trim() && customSupabaseKey.trim()) {
-      localStorage.setItem('ootd_supabase_url', customSupabaseUrl.trim());
-      localStorage.setItem('ootd_supabase_key', customSupabaseKey.trim());
-    } else {
-      localStorage.removeItem('ootd_supabase_url');
-      localStorage.removeItem('ootd_supabase_key');
-    }
-    setConfigSaved(true);
-    setTimeout(() => {
-      window.location.reload();
-    }, 600);
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -181,9 +160,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
         <div className="auth-brand-kicker">
           <span className="auth-kicker-dot"></span>
           <span>{isSignUp ? 'New Member Registration' : 'Member Sign In'}</span>
-          <span className="auth-kicker-badge">
-            ⚡ Supabase Auth
-          </span>
+          <span className="auth-kicker-badge">⚡ Supabase Auth</span>
         </div>
 
         {/* Card Body */}

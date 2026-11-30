@@ -8,6 +8,7 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState('home'); // 'home' | 'studio' | 'stylist' | 'auth'
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
   const [user, setUser] = useState(null);
+  const [sessionChecked, setSessionChecked] = useState(false); // true once auth status is known
   const [saveLookLoading, setSaveLookLoading] = useState(false);
   const [saveLookSuccess, setSaveLookSuccess] = useState(false);
 
@@ -59,6 +60,7 @@ export default function App() {
           });
           localStorage.setItem('ootd_auth_token', session.access_token);
         }
+        setSessionChecked(true); // auth status now known
       });
 
       const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -72,7 +74,10 @@ export default function App() {
             email: session.user.email
           });
           localStorage.setItem('ootd_auth_token', session.access_token);
+        } else {
+          setUser(null);
         }
+        setSessionChecked(true);
       });
 
       return () => subscription.unsubscribe();
@@ -91,8 +96,11 @@ export default function App() {
           } else {
             localStorage.removeItem('ootd_auth_token');
           }
+          setSessionChecked(true);
         })
-        .catch(() => {});
+        .catch(() => { setSessionChecked(true); });
+    } else {
+      setSessionChecked(true);
     }
   }, []);
 
@@ -102,6 +110,7 @@ export default function App() {
       const path = window.location.pathname;
       const hash = window.location.hash;
       if (path === '/studio' || hash.includes('studio') || hash.includes('proof')) {
+        // Studio is protected — gate handled by sessionChecked effect below
         setCurrentPage('studio');
       } else if (path === '/stylist' || hash.includes('stylist')) {
         setCurrentPage('stylist');
@@ -124,7 +133,23 @@ export default function App() {
     };
   }, []);
 
+  // Guard: once session is resolved, redirect away from /studio if not logged in
+  useEffect(() => {
+    if (sessionChecked && currentPage === 'studio' && !user) {
+      setAuthMode('login');
+      setCurrentPage('auth');
+      window.history.replaceState({}, '', '/login');
+    }
+  }, [sessionChecked, currentPage, user]);
+
   const navigateTo = (page, targetHash = '') => {
+    if (page === 'studio' && !user) {
+      setAuthMode('login');
+      setCurrentPage('auth');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.history.pushState({}, '', '/login');
+      return;
+    }
     setCurrentPage(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (page === 'studio') {
@@ -364,6 +389,16 @@ export default function App() {
       setCritiqueLoading(false);
     }
   };
+
+  // Show a minimal splash while checking auth — prevents studio flicker before redirect
+  if (!sessionChecked && currentPage === 'studio') {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#141414', color: '#fff67c', fontFamily: 'monospace', fontSize: '1.1rem', gap: '12px' }}>
+        <span style={{ display: 'inline-block', width: 18, height: 18, border: '3px solid #fff67c', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />
+        Checking your session…
+      </div>
+    );
+  }
 
   return (
     <div className={currentPage === 'studio' ? 'page-studio' : ''}>
