@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import StylistChat from './StylistChat';
 import StylistPage from './StylistPage';
 import AuthPage from './AuthPage';
+import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState('home'); // 'home' | 'studio' | 'stylist' | 'auth'
@@ -42,8 +43,42 @@ export default function App() {
   const garmentInputRef = useRef(null);
   const proofRef = useRef(null);
 
-  // Check existing session token on load
+  // Check existing session token or Supabase OAuth session on load
   useEffect(() => {
+    // 1. Check Supabase Auth session (handles Google OAuth redirect)
+    if (isSupabaseConfigured && supabase) {
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session && session.user) {
+          const userName = session.user.user_metadata?.full_name || 
+                           session.user.user_metadata?.name || 
+                           session.user.email?.split('@')[0];
+          setUser({
+            id: session.user.id,
+            name: userName,
+            email: session.user.email
+          });
+          localStorage.setItem('ootd_auth_token', session.access_token);
+        }
+      });
+
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (session && session.user) {
+          const userName = session.user.user_metadata?.full_name || 
+                           session.user.user_metadata?.name || 
+                           session.user.email?.split('@')[0];
+          setUser({
+            id: session.user.id,
+            name: userName,
+            email: session.user.email
+          });
+          localStorage.setItem('ootd_auth_token', session.access_token);
+        }
+      });
+
+      return () => subscription.unsubscribe();
+    }
+
+    // 2. Fallback to local session check
     const token = localStorage.getItem('ootd_auth_token');
     if (token) {
       fetch('/api/auth/me', {
@@ -109,6 +144,11 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    if (isSupabaseConfigured && supabase) {
+      try {
+        await supabase.auth.signOut();
+      } catch (e) {}
+    }
     const token = localStorage.getItem('ootd_auth_token');
     if (token) {
       try {
