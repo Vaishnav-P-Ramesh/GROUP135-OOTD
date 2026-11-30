@@ -39,6 +39,11 @@ In addition to virtual try-on, **Aura**, the built-in AI Stylist powered by mult
 - **🔒 100% Private & Local Inference**:
   - User photos and garments are processed locally on your own GPU. No private photos are uploaded to third-party try-on cloud services.
 
+- **👤 User Authentication & Wardrobe Database**:
+  - SQLite backend database (`ootd.db`) with PBKDF2-HMAC-SHA256 password hashing.
+  - Dedicated Sign In & Sign Up pages with quick demo access.
+  - Session management and "Save to Wardrobe" for saving generated try-on looks and stylist evaluations.
+
 - **⚡ Neo-Brutalist Aesthetic**:
   - High-contrast, tactile UI inspired by [Restless.ai](https://www.restless.ai/) (`#fff67c` neon yellow, `#141414` deep ink, paper cards, and custom medallion brand navigation).
 
@@ -50,7 +55,8 @@ In addition to virtual try-on, **Aura**, the built-in AI Stylist powered by mult
 OOTD-Model/
 ├── frontend/                     # React + Vite Application
 │   ├── src/
-│   │   ├── App.jsx               # Main SPA router (Home, Studio, Stylist)
+│   │   ├── App.jsx               # Main SPA router (Home, Studio, Stylist, Auth)
+│   │   ├── AuthPage.jsx          # Neo-brutalist Sign Up & Login page
 │   │   ├── StylistPage.jsx       # Dedicated AI Stylist page
 │   │   ├── StylistChat.jsx       # Floating AI Stylist drawer
 │   │   └── styles.css            # Neo-brutalist design system
@@ -63,7 +69,8 @@ OOTD-Model/
 │   │   ├── dwpose/               # Whole-body keypoint detector
 │   │   └── preprocessing/        # Human parsing & agnostic synthesis
 │   ├── web/
-│   │   └── server.py             # Python HTTP server & API gateway
+│   │   ├── server.py             # Python HTTP server & API gateway
+│   │   └── db.py                 # SQLite database & authentication engine
 │   └── weights/                  # Local model weights & checkpoints
 ```
 

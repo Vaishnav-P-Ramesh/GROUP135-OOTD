@@ -17,9 +17,13 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from PIL import Image
 
-# Add src to path
+# Add src and web to path
 REPO_ROOT = Path(__file__).resolve().parent.parent
+WEB_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
+sys.path.insert(0, str(WEB_ROOT))
+
+import db
 
 pipeline = None
 
@@ -143,11 +147,17 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(response)
 
+    def _get_auth_token(self):
+        auth_header = self.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            return auth_header[7:].strip()
+        return None
+
     def do_OPTIONS(self):
         self.send_response(200)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.end_headers()
 
     def do_GET(self):
@@ -169,6 +179,21 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(content)
+        elif self.path == "/api/auth/me":
+            token = self._get_auth_token()
+            user = db.get_user_by_session(token) if token else None
+            if user:
+                self._send_json(200, {"success": True, "user": user})
+            else:
+                self._send_json(401, {"success": False, "error": "Not authenticated"})
+        elif self.path == "/api/auth/history":
+            token = self._get_auth_token()
+            user = db.get_user_by_session(token) if token else None
+            if not user:
+                self._send_json(401, {"success": False, "error": "Not authenticated"})
+            else:
+                looks = db.get_user_looks(user["id"])
+                self._send_json(200, {"success": True, "looks": looks})
         else:
             # Serve built React SPA if available, fallback to legacy web/
             clean_path = self.path.split("?")[0].lstrip("/")
@@ -438,6 +463,67 @@ class StudioHandler(BaseHTTPRequestHandler):
                 import traceback
                 traceback.print_exc()
                 self._send_json(500, {"error": f"Could not load garment from link: {str(e)}"})
+        elif self.path == "/api/auth/signup":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8")
+                payload = json.loads(body)
+                name = payload.get("name", "").strip()
+                email = payload.get("email", "").strip()
+                password = payload.get("password", "")
+
+                user = db.create_user(name, email, password)
+                token = db.create_session(user["id"])
+                self._send_json(200, {"success": True, "user": user, "token": token})
+            except ValueError as e:
+                self._send_json(400, {"success": False, "error": str(e)})
+            except Exception as e:
+                import traceback
+                traceback.print_exc()
+                self._send_json(500, {"success": False, "error": "Internal server error during registration."})
+        elif self.path == "/api/auth/login":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8")
+                payload = json.loads(body)
+                email = payload.get("email", "").strip()
+                password = payload.get("password", "")
+
+                user = db.authenticate_user(email, password)
+                if user:
+                    token = db.create_session(user["id"])
+                    self._send_json(200, {"success": True, "user": user, "token": token})
+                else:
+                    self._send_json(401, {"success": False, "error": "Invalid email address or password."})
+            except Exception as e:
+                import traceback
+                traceback.print_exc()
+                self._send_json(500, {"success": False, "error": str(e)})
+        elif self.path == "/api/auth/logout":
+            token = self._get_auth_token()
+            if token:
+                db.delete_session(token)
+            self._send_json(200, {"success": True, "message": "Successfully logged out."})
+        elif self.path == "/api/auth/save-look":
+            try:
+                token = self._get_auth_token()
+                user = db.get_user_by_session(token) if token else None
+                if not user:
+                    self._send_json(401, {"success": False, "error": "Authentication required to save looks."})
+                    return
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8")
+                payload = json.loads(body)
+                category = payload.get("category", "tops")
+                image_data = payload.get("image", "")
+                score = payload.get("score")
+                critique = payload.get("critique")
+                look_id = db.save_look(user["id"], category, image_data, score, critique)
+                self._send_json(200, {"success": True, "look_id": look_id})
+            except Exception as e:
+                import traceback
+                traceback.print_exc()
+                self._send_json(500, {"success": False, "error": str(e)})
         else:
             self.send_error(404, "Not Found")
 

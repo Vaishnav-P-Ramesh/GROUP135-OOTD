@@ -1,9 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
 import StylistChat from './StylistChat';
 import StylistPage from './StylistPage';
+import AuthPage from './AuthPage';
 
 export default function App() {
-  const [currentPage, setCurrentPage] = useState('home'); // 'home' | 'studio' | 'stylist'
+  const [currentPage, setCurrentPage] = useState('home'); // 'home' | 'studio' | 'stylist' | 'auth'
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
+  const [user, setUser] = useState(null);
+  const [saveLookLoading, setSaveLookLoading] = useState(false);
+  const [saveLookSuccess, setSaveLookSuccess] = useState(false);
+
   // Studio form states
   const [personImage, setPersonImage] = useState(null);
   const [garmentImage, setGarmentImage] = useState(null);
@@ -36,6 +42,25 @@ export default function App() {
   const garmentInputRef = useRef(null);
   const proofRef = useRef(null);
 
+  // Check existing session token on load
+  useEffect(() => {
+    const token = localStorage.getItem('ootd_auth_token');
+    if (token) {
+      fetch('/api/auth/me', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      })
+        .then(res => res.json())
+        .then(data => {
+          if (data.success && data.user) {
+            setUser(data.user);
+          } else {
+            localStorage.removeItem('ootd_auth_token');
+          }
+        })
+        .catch(() => {});
+    }
+  }, []);
+
   // Sync hash/path routing smoothly
   useEffect(() => {
     const handleLocation = () => {
@@ -45,6 +70,12 @@ export default function App() {
         setCurrentPage('studio');
       } else if (path === '/stylist' || hash.includes('stylist')) {
         setCurrentPage('stylist');
+      } else if (path === '/login' || hash.includes('login')) {
+        setAuthMode('login');
+        setCurrentPage('auth');
+      } else if (path === '/signup' || hash.includes('signup')) {
+        setAuthMode('signup');
+        setCurrentPage('auth');
       } else {
         setCurrentPage('home');
       }
@@ -70,8 +101,55 @@ export default function App() {
       }
     } else if (page === 'stylist') {
       window.history.pushState({}, '', '/stylist');
+    } else if (page === 'auth') {
+      window.history.pushState({}, '', `/${authMode || 'login'}`);
     } else {
       window.history.pushState({}, '', '/');
+    }
+  };
+
+  const handleLogout = async () => {
+    const token = localStorage.getItem('ootd_auth_token');
+    if (token) {
+      try {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+      } catch (e) {}
+    }
+    localStorage.removeItem('ootd_auth_token');
+    setUser(null);
+  };
+
+  const handleSaveLook = async () => {
+    if (!user || !outputImage) return;
+    const token = localStorage.getItem('ootd_auth_token');
+    setSaveLookLoading(true);
+    setSaveLookSuccess(false);
+    try {
+      const res = await fetch('/api/auth/save-look', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          category,
+          image: outputImage,
+          score: critique ? (critique.match(/^Rating:\s*([0-9]+(?:\.[0-9]+)?(?:\/10)?)/i)?.[1] || null) : null,
+          critique
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSaveLookSuccess(true);
+        setTimeout(() => setSaveLookSuccess(false), 3000);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setSaveLookLoading(false);
     }
   };
 
@@ -296,6 +374,33 @@ export default function App() {
             >
               <span>STYLIST</span>
             </a>
+            {user ? (
+              <div className="bean-nav-user-pill">
+                <span className="user-name-label" title={user.email}>
+                  {user.name.split(' ')[0]}
+                </span>
+                <button
+                  type="button"
+                  className="btn-nav-logout"
+                  onClick={handleLogout}
+                  title="Sign Out"
+                >
+                  Exit
+                </button>
+              </div>
+            ) : (
+              <a
+                href="/login"
+                className={`bean-nav-link bean-nav-auth-link ${currentPage === 'auth' ? 'is-active' : ''}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setAuthMode('login');
+                  navigateTo('auth');
+                }}
+              >
+                <span>SIGN IN</span>
+              </a>
+            )}
           </div>
         </header>
       </div>
@@ -768,13 +873,36 @@ export default function App() {
             <div className="result-head">
               <span>Your Result</span>
               {outputImage && (
-                <a
-                  className="text-btn"
-                  download={`ootd-tryon-${Date.now()}.png`}
-                  href={outputImage}
-                >
-                  Download Image
-                </a>
+                <div className="result-actions-group">
+                  {user ? (
+                    <button
+                      type="button"
+                      className="text-btn btn-save-wardrobe"
+                      disabled={saveLookLoading || saveLookSuccess}
+                      onClick={handleSaveLook}
+                    >
+                      {saveLookLoading ? 'Saving…' : saveLookSuccess ? '✓ Saved to Wardrobe' : '★ Save Look'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-btn btn-save-wardrobe"
+                      onClick={() => {
+                        setAuthMode('signup');
+                        navigateTo('auth');
+                      }}
+                    >
+                      Sign in to save looks
+                    </button>
+                  )}
+                  <a
+                    className="text-btn"
+                    download={`ootd-tryon-${Date.now()}.png`}
+                    href={outputImage}
+                  >
+                    Download Image
+                  </a>
+                </div>
               )}
             </div>
             <div className="result-frame">
@@ -847,6 +975,18 @@ export default function App() {
         />
       )}
 
+      {/* Page 4: Sign Up & Login Page */}
+      {currentPage === 'auth' && (
+        <AuthPage
+          initialMode={authMode}
+          onAuthSuccess={(userData) => {
+            setUser(userData);
+            navigateTo('studio');
+          }}
+          onNavigate={navigateTo}
+        />
+      )}
+
       <div className="checker" aria-hidden="true"></div>
 
       {/* Shared Site Footer */}
@@ -879,6 +1019,55 @@ export default function App() {
               >
                 Studio
               </a>
+              <a
+                href="/stylist"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateTo('stylist');
+                }}
+              >
+                AI Stylist
+              </a>
+            </div>
+            <div>
+              <h3>Account</h3>
+              {user ? (
+                <>
+                  <span className="footer-user-label">Hi, {user.name}</span>
+                  <a
+                    href="#logout"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleLogout();
+                    }}
+                  >
+                    Sign Out
+                  </a>
+                </>
+              ) : (
+                <>
+                  <a
+                    href="/login"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setAuthMode('login');
+                      navigateTo('auth');
+                    }}
+                  >
+                    Sign In
+                  </a>
+                  <a
+                    href="/signup"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setAuthMode('signup');
+                      navigateTo('auth');
+                    }}
+                  >
+                    Create Account
+                  </a>
+                </>
+              )}
             </div>
             <div>
               <h3>Explore</h3>
@@ -914,7 +1103,7 @@ export default function App() {
       </footer>
 
       {/* AI Personal Stylist Assistant Floating Widget */}
-      {currentPage !== 'stylist' && (
+      {currentPage !== 'stylist' && currentPage !== 'auth' && (
         <StylistChat
           currentImage={outputImage}
           personImage={personImage}

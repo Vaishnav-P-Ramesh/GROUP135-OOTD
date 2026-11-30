@@ -44,6 +44,10 @@ dist/
 .oxlintrc.json
 .npmrc
 
+# SQLite Database
+*.db
+ootd.db
+
 # Editor & System Files
 .DS_Store
 Thumbs.db
