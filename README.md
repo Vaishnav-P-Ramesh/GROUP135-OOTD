@@ -39,10 +39,12 @@ In addition to virtual try-on, **Aura**, the built-in AI Stylist powered by mult
 - **🔒 100% Private & Local Inference**:
   - User photos and garments are processed locally on your own GPU. No private photos are uploaded to third-party try-on cloud services.
 
-- **👤 User Authentication & Wardrobe Database**:
-  - SQLite backend database (`ootd.db`) with PBKDF2-HMAC-SHA256 password hashing.
-  - Dedicated Sign In & Sign Up pages with quick demo access.
-  - Session management and "Save to Wardrobe" for saving generated try-on looks and stylist evaluations.
+- **👤 User Authentication & Wardrobe Database (Supabase + Local Fallback)**:
+  - Full **Supabase** backend support: Supabase Auth, PostgreSQL database, and Row-Level Security (RLS).
+  - Includes database schema migration (`supabase_schema.sql`) for `profiles` and `saved_looks`.
+  - In-app Supabase Setup drawer allowing direct connection via Project URL and Anon API key or environment variables.
+  - Automatic fallback to local SQLite database with PBKDF2 hashing when working completely offline.
+  - Dedicated Sign In & Sign Up pages with quick demo access and wardrobe persistence ("Save Look").
 
 - **⚡ Neo-Brutalist Aesthetic**:
   - High-contrast, tactile UI inspired by [Restless.ai](https://www.restless.ai/) (`#fff67c` neon yellow, `#141414` deep ink, paper cards, and custom medallion brand navigation).

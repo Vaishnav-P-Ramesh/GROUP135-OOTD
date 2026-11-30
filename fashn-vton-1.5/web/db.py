@@ -1,33 +1,45 @@
 #!/usr/bin/env python3
 """
-OOTD SQLite Database & Authentication Engine.
-Handles schema initialization, password hashing (PBKDF2),
-session tokens, and user look history.
+OOTD Database & Authentication Module with Supabase integration.
+Supports Supabase Cloud (PostgreSQL + Auth) with automatic fallback to local SQLite.
 """
 
+import os
 import sqlite3
 import hashlib
 import secrets
-import os
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 
+# Check for Supabase credentials in environment
+SUPABASE_URL = os.environ.get("SUPABASE_URL") or os.environ.get("VITE_SUPABASE_URL")
+SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_KEY") or os.environ.get("VITE_SUPABASE_ANON_KEY")
+
+supabase_client = None
+if SUPABASE_URL and SUPABASE_KEY:
+    try:
+        from supabase import create_client, Client
+        supabase_client: Optional[Client] = create_client(SUPABASE_URL, SUPABASE_KEY)
+        print(f"Connected to Supabase at: {SUPABASE_URL}")
+    except Exception as e:
+        print(f"Warning: Could not connect to Supabase ({e}). Using local database.")
+        supabase_client = None
+
+# Local SQLite fallback
 DB_PATH = Path(__file__).resolve().parent.parent / "ootd.db"
 
 
-def get_connection() -> sqlite3.Connection:
+def get_local_connection() -> sqlite3.Connection:
     conn = sqlite3.connect(str(DB_PATH))
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def init_db():
-    """Initialize database tables with constraints and indexes."""
-    with get_connection() as conn:
+    """Initialize local database fallback tables."""
+    with get_local_connection() as conn:
         cursor = conn.cursor()
-        
-        # Users table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -37,8 +49,6 @@ def init_db():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        
-        # Auth Sessions table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
                 token TEXT PRIMARY KEY,
@@ -48,21 +58,17 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
             )
         """)
-        
-        # User Saved Looks (Wardrobe History)
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS saved_looks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
+                user_id TEXT NOT NULL,
                 category TEXT DEFAULT 'tops',
                 image_data TEXT NOT NULL,
                 score TEXT,
                 critique TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_looks_user ON saved_looks(user_id)")
@@ -70,7 +76,7 @@ def init_db():
 
 
 def hash_password(password: str, salt: Optional[bytes] = None) -> str:
-    """Hash password using PBKDF2-HMAC-SHA256 with 100,000 iterations."""
+    """PBKDF2-HMAC-SHA256 password hash for local fallback."""
     if salt is None:
         salt = secrets.token_bytes(16)
     hashed = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 100000)
@@ -78,7 +84,6 @@ def hash_password(password: str, salt: Optional[bytes] = None) -> str:
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
-    """Verify password against stored salt:hash string."""
     try:
         salt_hex, hash_hex = stored_hash.split(":", 1)
         salt = bytes.fromhex(salt_hex)
@@ -89,18 +94,38 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def create_user(name: str, email: str, password: str) -> Dict[str, Any]:
-    """Create a new user. Raises ValueError if email is invalid or already registered."""
+    """Create a new user in Supabase Auth or local DB fallback."""
     name = name.strip()
     email = email.strip().lower()
     if not name:
         raise ValueError("Name is required.")
-    if not email or "@" not in email or "." not in email:
+    if not email or "@" not in email:
         raise ValueError("A valid email address is required.")
     if len(password) < 6:
         raise ValueError("Password must be at least 6 characters.")
 
+    if supabase_client:
+        try:
+            # Supabase sign up
+            res = supabase_client.auth.sign_up({
+                "email": email,
+                "password": password,
+                "options": {
+                    "data": {"name": name}
+                }
+            })
+            if res.user:
+                return {"id": res.user.id, "name": name, "email": email}
+            raise ValueError("Registration failed on Supabase.")
+        except Exception as e:
+            err_msg = str(e)
+            if "already registered" in err_msg.lower() or "unique" in err_msg.lower():
+                raise ValueError("An account with this email already exists.")
+            raise ValueError(f"Supabase auth error: {err_msg}")
+
+    # Fallback to local DB
     pw_hash = hash_password(password)
-    with get_connection() as conn:
+    with get_local_connection() as conn:
         cursor = conn.cursor()
         try:
             cursor.execute(
@@ -109,44 +134,76 @@ def create_user(name: str, email: str, password: str) -> Dict[str, Any]:
             )
             user_id = cursor.lastrowid
             conn.commit()
-            return {"id": user_id, "name": name, "email": email}
+            return {"id": str(user_id), "name": name, "email": email}
         except sqlite3.IntegrityError:
             raise ValueError("An account with this email already exists.")
 
 
 def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
-    """Authenticate email and password. Returns user dict on success, None on failure."""
+    """Authenticate email and password via Supabase Auth or local DB."""
     email = email.strip().lower()
-    with get_connection() as conn:
+    if supabase_client:
+        try:
+            res = supabase_client.auth.sign_in_with_password({
+                "email": email,
+                "password": password
+            })
+            if res.user and res.session:
+                user_name = res.user.user_metadata.get("name") if res.user.user_metadata else email.split("@")[0]
+                return {
+                    "id": res.user.id,
+                    "name": user_name or email.split("@")[0],
+                    "email": res.user.email,
+                    "access_token": res.session.access_token
+                }
+            return None
+        except Exception:
+            return None
+
+    # Fallback to local DB
+    with get_local_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT id, name, email, password_hash FROM users WHERE email = ?", (email,))
         row = cursor.fetchone()
         if not row:
             return None
         if verify_password(password, row["password_hash"]):
-            return {"id": row["id"], "name": row["name"], "email": row["email"]}
+            return {"id": str(row["id"]), "name": row["name"], "email": row["email"]}
         return None
 
 
-def create_session(user_id: int, days_valid: int = 30) -> str:
-    """Generate a crypto-secure session token valid for specified days."""
+def create_session(user_id: Any, days_valid: int = 30) -> str:
+    """Generate session token."""
     token = secrets.token_hex(32)
     expires_at = datetime.utcnow() + timedelta(days=days_valid)
-    with get_connection() as conn:
+    with get_local_connection() as conn:
         cursor = conn.cursor()
         cursor.execute(
             "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
-            (token, user_id, expires_at.strftime("%Y-%m-%d %H:%M:%S"))
+            (token, str(user_id), expires_at.strftime("%Y-%m-%d %H:%M:%S"))
         )
         conn.commit()
     return token
 
 
 def get_user_by_session(token: str) -> Optional[Dict[str, Any]]:
-    """Fetch user by active session token. Returns user dict or None."""
+    """Validate token via Supabase or local session table."""
     if not token:
         return None
-    with get_connection() as conn:
+
+    if supabase_client:
+        try:
+            # Check if token is a Supabase JWT
+            res = supabase_client.auth.get_user(token)
+            if res and res.user:
+                meta = res.user.user_metadata or {}
+                name = meta.get("name") or res.user.email.split("@")[0]
+                return {"id": res.user.id, "name": name, "email": res.user.email}
+        except Exception:
+            pass
+
+    # Check local sessions table
+    with get_local_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
             SELECT u.id, u.name, u.email, s.expires_at
@@ -155,47 +212,80 @@ def get_user_by_session(token: str) -> Optional[Dict[str, Any]]:
             WHERE s.token = ?
         """, (token,))
         row = cursor.fetchone()
-        if not row:
-            return None
-        # Check expiration
-        try:
-            expires = datetime.strptime(row["expires_at"], "%Y-%m-%d %H:%M:%S")
-            if datetime.utcnow() > expires:
-                # Expired: delete session
-                cursor.execute("DELETE FROM sessions WHERE token = ?", (token,))
-                conn.commit()
-                return None
-        except Exception:
-            pass
-        return {"id": row["id"], "name": row["name"], "email": row["email"]}
+        if row:
+            try:
+                expires = datetime.strptime(row["expires_at"], "%Y-%m-%d %H:%M:%S")
+                if datetime.utcnow() > expires:
+                    cursor.execute("DELETE FROM sessions WHERE token = ?", (token,))
+                    conn.commit()
+                    return None
+            except Exception:
+                pass
+            return {"id": str(row["id"]), "name": row["name"], "email": row["email"]}
+
+    return None
 
 
 def delete_session(token: str) -> bool:
-    """Delete session token (logout)."""
+    """Sign out / delete session."""
     if not token:
         return False
-    with get_connection() as conn:
+    if supabase_client:
+        try:
+            supabase_client.auth.sign_out()
+        except Exception:
+            pass
+
+    with get_local_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("DELETE FROM sessions WHERE token = ?", (token,))
         conn.commit()
         return cursor.rowcount > 0
 
 
-def save_look(user_id: int, category: str, image_data: str, score: Optional[str] = None, critique: Optional[str] = None) -> int:
-    """Save a generated look to user's wardrobe."""
-    with get_connection() as conn:
+def save_look(user_id: Any, category: str, image_data: str, score: Optional[str] = None, critique: Optional[str] = None) -> Any:
+    """Save look to Supabase public.saved_looks or local DB."""
+    if supabase_client:
+        try:
+            data = {
+                "user_id": str(user_id),
+                "category": category,
+                "image_data": image_data,
+                "score": score,
+                "critique": critique
+            }
+            res = supabase_client.table("saved_looks").insert(data).execute()
+            if res.data and len(res.data) > 0:
+                return res.data[0]["id"]
+        except Exception as e:
+            print(f"Supabase save_look error: {e}. Falling back to local DB.")
+
+    with get_local_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
             INSERT INTO saved_looks (user_id, category, image_data, score, critique)
             VALUES (?, ?, ?, ?, ?)
-        """, (user_id, category, image_data, score, critique))
+        """, (str(user_id), category, image_data, score, critique))
         conn.commit()
         return cursor.lastrowid
 
 
-def get_user_looks(user_id: int, limit: int = 20) -> List[Dict[str, Any]]:
-    """Get all saved looks for a user, sorted newest first."""
-    with get_connection() as conn:
+def get_user_looks(user_id: Any, limit: int = 20) -> List[Dict[str, Any]]:
+    """Retrieve saved looks from Supabase or local DB."""
+    if supabase_client:
+        try:
+            res = supabase_client.table("saved_looks") \
+                .select("*") \
+                .eq("user_id", str(user_id)) \
+                .order("created_at", desc=True) \
+                .limit(limit) \
+                .execute()
+            if res.data is not None:
+                return res.data
+        except Exception as e:
+            print(f"Supabase get_user_looks error: {e}. Falling back to local DB.")
+
+    with get_local_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
             SELECT id, category, image_data, score, critique, created_at
@@ -203,7 +293,7 @@ def get_user_looks(user_id: int, limit: int = 20) -> List[Dict[str, Any]]:
             WHERE user_id = ?
             ORDER BY created_at DESC
             LIMIT ?
-        """, (user_id, limit))
+        """, (str(user_id), limit))
         rows = cursor.fetchall()
         return [
             {
@@ -218,5 +308,4 @@ def get_user_looks(user_id: int, limit: int = 20) -> List[Dict[str, Any]]:
         ]
 
 
-# Initialize schema automatically when module is loaded
 init_db()

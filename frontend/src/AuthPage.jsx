@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { User, Mail, Lock, Eye, EyeOff, ArrowRight, Sparkles, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { User, Mail, Lock, Eye, EyeOff, ArrowRight, Sparkles, CheckCircle2, ShieldCheck, Database, Settings } from 'lucide-react';
+import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavigate }) {
   const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
@@ -11,6 +12,27 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  // Supabase connection configuration panel toggle
+  const [showConfig, setShowConfig] = useState(false);
+  const [customSupabaseUrl, setCustomSupabaseUrl] = useState(() => localStorage.getItem('ootd_supabase_url') || '');
+  const [customSupabaseKey, setCustomSupabaseKey] = useState(() => localStorage.getItem('ootd_supabase_key') || '');
+  const [configSaved, setConfigSaved] = useState(false);
+
+  const handleSaveConfig = (e) => {
+    e.preventDefault();
+    if (customSupabaseUrl.trim() && customSupabaseKey.trim()) {
+      localStorage.setItem('ootd_supabase_url', customSupabaseUrl.trim());
+      localStorage.setItem('ootd_supabase_key', customSupabaseKey.trim());
+    } else {
+      localStorage.removeItem('ootd_supabase_url');
+      localStorage.removeItem('ootd_supabase_key');
+    }
+    setConfigSaved(true);
+    setTimeout(() => {
+      window.location.reload();
+    }, 600);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -33,12 +55,69 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
     }
 
     setLoading(true);
-    const endpoint = isSignUp ? '/api/auth/signup' : '/api/auth/login';
-    const payload = isSignUp
-      ? { name: name.trim(), email: email.trim(), password }
-      : { email: email.trim(), password };
 
     try {
+      // 1. If Supabase client is configured, authenticate directly with Supabase
+      if (isSupabaseConfigured && supabase) {
+        if (isSignUp) {
+          const { data, error } = await supabase.auth.signUp({
+            email: email.trim(),
+            password: password,
+            options: {
+              data: { name: name.trim() }
+            }
+          });
+
+          if (error) throw error;
+
+          const userObj = {
+            id: data.user?.id || 'supabase-user',
+            name: name.trim(),
+            email: email.trim()
+          };
+
+          const token = data.session?.access_token || 'supabase-session';
+          localStorage.setItem('ootd_auth_token', token);
+          setSuccessMessage('Supabase registration successful! Welcome to OOTD.');
+          
+          setTimeout(() => {
+            if (onAuthSuccess) onAuthSuccess(userObj, token);
+            else if (onNavigate) onNavigate('studio');
+          }, 500);
+          return;
+        } else {
+          const { data, error } = await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password: password
+          });
+
+          if (error) throw error;
+
+          const userName = data.user?.user_metadata?.name || email.trim().split('@')[0];
+          const userObj = {
+            id: data.user.id,
+            name: userName,
+            email: data.user.email
+          };
+
+          const token = data.session.access_token;
+          localStorage.setItem('ootd_auth_token', token);
+          setSuccessMessage('Supabase sign in successful! Welcome back.');
+
+          setTimeout(() => {
+            if (onAuthSuccess) onAuthSuccess(userObj, token);
+            else if (onNavigate) onNavigate('studio');
+          }, 500);
+          return;
+        }
+      }
+
+      // 2. Otherwise communicate through the backend API
+      const endpoint = isSignUp ? '/api/auth/signup' : '/api/auth/login';
+      const payload = isSignUp
+        ? { name: name.trim(), email: email.trim(), password }
+        : { email: email.trim(), password };
+
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -65,7 +144,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
       }, 500);
 
     } catch (err) {
-      setErrorMessage(err.message || 'Network error connecting to auth server.');
+      setErrorMessage(err.message || 'Authentication error.');
     } finally {
       setLoading(false);
     }
@@ -85,8 +164,64 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
         <div className="auth-brand-kicker">
           <span className="auth-kicker-dot"></span>
           <span>{isSignUp ? 'New Member Registration' : 'Member Sign In'}</span>
-          <span className="auth-kicker-badge">OOTD Account</span>
+          <span className="auth-kicker-badge">
+            {isSupabaseConfigured ? '⚡ Supabase Auth' : 'OOTD Database'}
+          </span>
+          <button
+            type="button"
+            className="btn-supabase-settings-toggle"
+            onClick={() => setShowConfig(!showConfig)}
+            title="Configure Supabase Project Credentials"
+          >
+            <Settings size={14} />
+            <span>Supabase Setup</span>
+          </button>
         </div>
+
+        {/* Supabase Config Drawer */}
+        {showConfig && (
+          <div className="auth-supabase-config-card">
+            <div className="config-head">
+              <Database size={16} />
+              <h4>Connect Your Supabase Project</h4>
+            </div>
+            <p className="config-hint">
+              Paste your Supabase Project URL and Anon/Public API Key from your Supabase Dashboard:
+            </p>
+            <form onSubmit={handleSaveConfig} className="config-form">
+              <div className="config-field">
+                <label>Project URL</label>
+                <input
+                  type="url"
+                  placeholder="https://xyzcompany.supabase.co"
+                  value={customSupabaseUrl}
+                  onChange={(e) => setCustomSupabaseUrl(e.target.value)}
+                />
+              </div>
+              <div className="config-field">
+                <label>Anon Public API Key</label>
+                <input
+                  type="password"
+                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
+                  value={customSupabaseKey}
+                  onChange={(e) => setCustomSupabaseKey(e.target.value)}
+                />
+              </div>
+              <div className="config-actions">
+                <button type="submit" className="btn-ink btn-save-config">
+                  {configSaved ? '✓ Saved!' : 'Save & Connect Supabase'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-cancel-config"
+                  onClick={() => setShowConfig(false)}
+                >
+                  Close
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {/* Card Body */}
         <div className="auth-card">
