@@ -143,6 +143,18 @@ http://localhost:7860
 
 ---
 
+### Hosting the frontend separately
+
+Set `VITE_API_URL` in the Vercel build environment to the HTTPS origin of your
+separately hosted Python API, then rebuild the frontend. The API must be
+reachable from users' browsers. The Python server listens on loopback by
+default, so use a reverse proxy on the API host. Leave the variable unset for
+the unified local server and Vite's default development proxy.
+
+For local Python authentication and a SQLite wardrobe, set `VITE_AUTH_MODE=local`
+in `frontend/.env.local` before building and `OOTD_AUTH_MODE=local` in the root `.env`. For Supabase deployments,
+apply `supabase_schema.sql` to update the existing profile email policy.
+
 ## ⚡ Inference Presets & Hardware Benchmarks
 
 Tested on **NVIDIA GeForce RTX 3050 Laptop GPU (4 GB VRAM)**:

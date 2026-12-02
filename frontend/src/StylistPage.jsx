@@ -1,3 +1,4 @@
+import { apiFetch } from './api';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Sparkles,
@@ -47,7 +48,7 @@ export default function StylistPage({
   }, [currentImage, garmentImage]);
 
   useEffect(() => {
-    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    chatBottomRef.current?.scrollIntoView({ behavior: 'auto' });
   }, [messages]);
 
   const handleFileUpload = (e) => {
@@ -83,7 +84,7 @@ export default function StylistPage({
     setLoading(true);
 
     try {
-      const response = await fetch('/api/stylist/chat', {
+      const response = await apiFetch('/api/stylist/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

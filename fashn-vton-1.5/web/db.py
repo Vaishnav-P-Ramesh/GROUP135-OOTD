@@ -35,7 +35,7 @@ SUPABASE_URL = os.environ.get("SUPABASE_URL") or os.environ.get("VITE_SUPABASE_U
 SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_KEY") or os.environ.get("VITE_SUPABASE_ANON_KEY")
 
 supabase_client = None
-if SUPABASE_URL and SUPABASE_KEY:
+if os.environ.get("OOTD_AUTH_MODE") != "local" and SUPABASE_URL and SUPABASE_KEY:
     try:
         from supabase import create_client, Client
         supabase_client: Optional[Client] = create_client(SUPABASE_URL, SUPABASE_KEY)
@@ -87,6 +87,8 @@ def init_db():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        if "product_url" not in {row["name"] for row in cursor.execute("PRAGMA table_info(saved_looks)")}:
+            cursor.execute("ALTER TABLE saved_looks ADD COLUMN product_url TEXT")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_looks_user ON saved_looks(user_id)")
@@ -261,9 +263,9 @@ def delete_session(token: str) -> bool:
         return cursor.rowcount > 0
 
 
-def save_look(user_id: Any, category: str, image_data: str, score: Optional[str] = None, critique: Optional[str] = None) -> Any:
+def save_look(user_id: Any, category: str, image_data: str, score: Optional[str] = None, critique: Optional[str] = None, product_url: Optional[str] = None) -> Any:
     """Save look to Supabase public.saved_looks or local DB."""
-    if supabase_client:
+    if supabase_client and not str(user_id).isdigit():
         try:
             data = {
                 "user_id": str(user_id),
@@ -272,6 +274,8 @@ def save_look(user_id: Any, category: str, image_data: str, score: Optional[str]
                 "score": score,
                 "critique": critique
             }
+            if product_url:
+                data["product_url"] = product_url
             res = supabase_client.table("saved_looks").insert(data).execute()
             if res.data and len(res.data) > 0:
                 return res.data[0]["id"]
@@ -281,16 +285,16 @@ def save_look(user_id: Any, category: str, image_data: str, score: Optional[str]
     with get_local_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT INTO saved_looks (user_id, category, image_data, score, critique)
-            VALUES (?, ?, ?, ?, ?)
-        """, (str(user_id), category, image_data, score, critique))
+            INSERT INTO saved_looks (user_id, category, image_data, score, critique, product_url)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (str(user_id), category, image_data, score, critique, product_url))
         conn.commit()
         return cursor.lastrowid
 
 
 def get_user_looks(user_id: Any, limit: int = 20) -> List[Dict[str, Any]]:
     """Retrieve saved looks from Supabase or local DB."""
-    if supabase_client:
+    if supabase_client and not str(user_id).isdigit():
         try:
             res = supabase_client.table("saved_looks") \
                 .select("*") \
@@ -306,7 +310,7 @@ def get_user_looks(user_id: Any, limit: int = 20) -> List[Dict[str, Any]]:
     with get_local_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT id, category, image_data, score, critique, created_at
+            SELECT id, category, image_data, score, critique, product_url, created_at
             FROM saved_looks
             WHERE user_id = ?
             ORDER BY created_at DESC
@@ -320,10 +324,24 @@ def get_user_looks(user_id: Any, limit: int = 20) -> List[Dict[str, Any]]:
                 "image_data": r["image_data"],
                 "score": r["score"],
                 "critique": r["critique"],
+                "product_url": r["product_url"],
                 "created_at": r["created_at"]
             }
             for r in rows
         ]
+
+
+def delete_look(user_id: Any, look_id: int) -> bool:
+    if supabase_client and not str(user_id).isdigit():
+        result = supabase_client.table("saved_looks").delete().eq("user_id", str(user_id)).eq("id", look_id).execute()
+        return bool(result.data)
+
+    with get_local_connection() as conn:
+        cursor = conn.execute(
+            "DELETE FROM saved_looks WHERE user_id = ? AND id = ?",
+            (str(user_id), look_id),
+        )
+        return cursor.rowcount > 0
 
 
 init_db()

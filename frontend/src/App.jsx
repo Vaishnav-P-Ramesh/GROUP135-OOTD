@@ -1,25 +1,40 @@
+import { apiFetch } from './api';
 import React, { useState, useRef, useEffect } from 'react';
 import StylistChat from './StylistChat';
 import StylistPage from './StylistPage';
 import AuthPage from './AuthPage';
+import ProfilePage from './ProfilePage';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 
+const protectedPages = ['studio', 'profile', 'stylist'];
+
 export default function App() {
-  const [currentPage, setCurrentPage] = useState('home'); // 'home' | 'studio' | 'stylist' | 'auth'
+  const [currentPage, setCurrentPage] = useState('home'); // 'home' | 'studio' | 'stylist' | 'auth' | 'profile'
+  const destination = useRef('studio');
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
   const [user, setUser] = useState(null);
   const [sessionChecked, setSessionChecked] = useState(false); // true once auth status is known
   const [saveLookLoading, setSaveLookLoading] = useState(false);
+  const [saveLookError, setSaveLookError] = useState('');
   const [saveLookSuccess, setSaveLookSuccess] = useState(false);
 
   // Studio form states
   const [personImage, setPersonImage] = useState(null);
-  const [garmentImage, setGarmentImage] = useState(null);
+  const [choices, setChoices] = useState([]);
+  const [productUrl, setProductUrl] = useState('');
+  const [history, setHistory] = useState([]);
+  const [compare, setCompare] = useState(false);
+  const [garmentImage, updateGarment] = useState(null);
   const [category, setCategory] = useState('tops');
   const [photoType, setPhotoType] = useState('model');
   const [timesteps, setTimesteps] = useState('20');
   const [loading, setLoading] = useState(false);
   const [statusText, setStatusText] = useState('Load both frames to begin.');
+  function setGarmentImage(image) {
+    setProductUrl('');
+    setChoices([]);
+    updateGarment(image);
+  }
   const [outputImage, setOutputImage] = useState(null);
 
   // URL fetch states (garment from e-commerce link)
@@ -86,7 +101,7 @@ export default function App() {
     // 2. Fallback to local session check
     const token = localStorage.getItem('ootd_auth_token');
     if (token) {
-      fetch('/api/auth/me', {
+      apiFetch('/api/auth/me', {
         headers: { 'Authorization': `Bearer ${token}` }
       })
         .then(res => res.json())
@@ -112,6 +127,8 @@ export default function App() {
       if (path === '/studio' || hash.includes('studio') || hash.includes('proof')) {
         // Studio is protected — gate handled by sessionChecked effect below
         setCurrentPage('studio');
+      } else if (path === '/profile' || hash.includes('profile') || hash.includes('wardrobe')) {
+        setCurrentPage('profile');
       } else if (path === '/stylist' || hash.includes('stylist')) {
         setCurrentPage('stylist');
       } else if (path === '/login' || hash.includes('login')) {
@@ -133,34 +150,38 @@ export default function App() {
     };
   }, []);
 
-  // Guard: once session is resolved, redirect away from /studio if not logged in
+  // Guard: once session is resolved, redirect away from /studio or /profile if not logged in
   useEffect(() => {
-    if (sessionChecked && currentPage === 'studio' && !user) {
+    if (sessionChecked && protectedPages.includes(currentPage) && !user) {
+      destination.current = currentPage;
       setAuthMode('login');
       setCurrentPage('auth');
       window.history.replaceState({}, '', '/login');
     }
   }, [sessionChecked, currentPage, user]);
 
-  const navigateTo = (page, targetHash = '') => {
-    if (page === 'studio' && !user) {
+  const navigateTo = (page, targetHash = '', signedInUser = user) => {
+    if (protectedPages.includes(page) && !signedInUser) {
+      destination.current = page;
       setAuthMode('login');
       setCurrentPage('auth');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
       window.history.pushState({}, '', '/login');
       return;
     }
     setCurrentPage(page);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
     if (page === 'studio') {
       window.history.pushState({}, '', targetHash ? `/studio#${targetHash}` : '/studio');
       if (targetHash === 'proof' && proofRef.current) {
         setTimeout(() => {
-          proofRef.current?.scrollIntoView({ behavior: 'smooth' });
+          proofRef.current?.scrollIntoView({ behavior: 'auto' });
         }, 100);
       }
     } else if (page === 'stylist') {
       window.history.pushState({}, '', '/stylist');
+    } else if (page === 'profile') {
+      window.history.pushState({}, '', '/profile');
     } else if (page === 'auth') {
       window.history.pushState({}, '', `/${authMode || 'login'}`);
     } else {
@@ -177,42 +198,55 @@ export default function App() {
     const token = localStorage.getItem('ootd_auth_token');
     if (token) {
       try {
-        await fetch('/api/auth/logout', {
+        await apiFetch('/api/auth/logout', {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${token}` }
         });
       } catch (e) {}
     }
     localStorage.removeItem('ootd_auth_token');
-    setUser(null);
+    window.location.replace('/');
   };
 
   const handleSaveLook = async () => {
     if (!user || !outputImage) return;
-    const token = localStorage.getItem('ootd_auth_token');
     setSaveLookLoading(true);
     setSaveLookSuccess(false);
+    setSaveLookError('');
+
+    const score = critique?.match(/^Rating:\s*([0-9]+(?:\.[0-9]+)?(?:\/10)?)/i)?.[1] || null;
+
     try {
-      const res = await fetch('/api/auth/save-look', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          category,
-          image: outputImage,
-          score: critique ? (critique.match(/^Rating:\s*([0-9]+(?:\.[0-9]+)?(?:\/10)?)/i)?.[1] || null) : null,
+      const result = history.at(-1);
+      const savedCategory = result?.category || category;
+      if (supabase) {
+        const { error } = await supabase.from('saved_looks').insert({
+          user_id: user.id,
+          category: savedCategory,
+          ...(result?.productUrl && { product_url: result.productUrl }),
+          image_data: outputImage,
+          score,
           critique
-        })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setSaveLookSuccess(true);
-        setTimeout(() => setSaveLookSuccess(false), 3000);
+        });
+        if (error) throw error;
+      } else {
+        const token = localStorage.getItem('ootd_auth_token');
+        const res = await apiFetch('/api/auth/save-look', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ category: savedCategory, product_url: result?.productUrl, image: outputImage, score, critique })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Could not save look.');
       }
-    } catch (e) {
-      console.error(e);
+
+      setSaveLookSuccess(true);
+      setTimeout(() => setSaveLookSuccess(false), 3000);
+    } catch {
+      setSaveLookError('Could not save this look. Please try again.');
     } finally {
       setSaveLookLoading(false);
     }
@@ -255,7 +289,7 @@ export default function App() {
   const loadSample = async (type) => {
     try {
       setStatusText(`Loading sample ${type}...`);
-      const res = await fetch(`/api/sample/${type}`);
+      const res = await apiFetch(`/api/sample/${type}`);
       if (!res.ok) throw new Error('Sample not found');
       const blob = await res.blob();
       const reader = new FileReader();
@@ -275,7 +309,7 @@ export default function App() {
     setUrlFetchLoading(true);
     setUrlFetchError('');
     try {
-      const res = await fetch('/api/fetch-garment', {
+      const res = await apiFetch('/api/fetch-garment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url })
@@ -283,6 +317,9 @@ export default function App() {
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || 'Could not load garment from link');
       setGarmentImage(data.image);
+      const source = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`);
+      setProductUrl(source.href);
+      setChoices(data.images || []);
       setGarmentLinkUrl('');
       setPhotoType('flat-lay');
     } catch (err) {
@@ -327,7 +364,7 @@ export default function App() {
       }, 1000);
 
     try {
-      const response = await fetch('/api/tryon', {
+      const response = await apiFetch('/api/tryon', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -344,10 +381,13 @@ export default function App() {
         throw new Error(data.error || 'Server error during virtual try-on.');
       }
 
+      setSaveLookError('');
+      setHistory(previous => [...previous.filter(look => look.person === personImage).slice(-2),
+        { person: personImage, image: data.output_image, category, productUrl }]);
       setOutputImage(data.output_image);
       setStatusText('Your look is ready!');
       setTimeout(() => {
-        proofRef.current?.scrollIntoView({ behavior: 'smooth' });
+        proofRef.current?.scrollIntoView({ behavior: 'auto' });
       }, 150);
 
       // Automatically trigger Stylist rating out of 10 and critique
@@ -368,7 +408,7 @@ export default function App() {
 
     const apiKey = localStorage.getItem('ootd_gemini_api_key') || '';
     try {
-      const response = await fetch('/api/stylist/chat', {
+      const response = await apiFetch('/api/stylist/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -391,7 +431,7 @@ export default function App() {
   };
 
   // Show a minimal splash while checking auth — prevents studio flicker before redirect
-  if (!sessionChecked && currentPage === 'studio') {
+  if ((!sessionChecked || !user) && protectedPages.includes(currentPage)) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#141414', color: '#fff67c', fontFamily: 'monospace', fontSize: '1.1rem', gap: '12px' }}>
         <span style={{ display: 'inline-block', width: 18, height: 18, border: '3px solid #fff67c', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />
@@ -456,11 +496,21 @@ export default function App() {
             >
               <span>STYLIST</span>
             </a>
+            {user && (
+              <a
+                href="/profile"
+                className={`bean-nav-link ${currentPage === 'profile' ? 'is-active' : ''}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateTo('profile');
+                }}
+              >
+                <span>WARDROBE</span>
+              </a>
+            )}
             {user ? (
               <div className="bean-nav-user-pill">
-                <span className="user-name-label" title={user.email}>
-                  {user.name.split(' ')[0]}
-                </span>
+                <span className="user-name-label" title={user.email}>{user.name?.split(' ')[0] || user.email}</span>
                 <button
                   type="button"
                   className="btn-nav-logout"
@@ -859,6 +909,11 @@ export default function App() {
                   onChange={(e) => handleFileChange(e, setGarmentImage)}
                 />
               </label>
+              {choices.length > 1 && <fieldset className="look-options"><legend>Choose a garment image</legend>
+                {choices.map((image, index) => <button type="button" key={index} aria-label={`Use garment image ${index + 1}`}
+                  aria-pressed={image === garmentImage} onClick={() => updateGarment(image)}>
+                  <img src={image} alt="" /></button>)}
+              </fieldset>}
             </div>
 
             {/* Develop Configuration Sidebar */}
@@ -993,6 +1048,13 @@ export default function App() {
                 </div>
               )}
             </div>
+            {saveLookError && <p role="alert">{saveLookError}</p>}
+            {history.length > 1 && <button className="text-btn" aria-expanded={compare}
+              onClick={() => setCompare(!compare)}>{compare ? 'Close comparison' : 'Compare looks'}</button>}
+            {compare && history.length > 1 && <div className="look-comparison">
+              {history.map((look, index) => <figure key={index}><img src={look.image} alt={`Try-on ${index + 1}`} />
+                <figcaption>Look {index + 1} / {look.category}</figcaption></figure>)}
+            </div>}
             <div className="result-frame">
               {outputImage ? (
                 <img src={outputImage} alt="Try-on result" />
@@ -1069,9 +1131,19 @@ export default function App() {
           initialMode={authMode}
           onAuthSuccess={(userData) => {
             setUser(userData);
-            navigateTo('studio');
+            navigateTo(destination.current, '', userData);
+            destination.current = 'studio';
           }}
           onNavigate={navigateTo}
+        />
+      )}
+
+      {/* Page 5: Member Profile & Try-On Archives */}
+      {currentPage === 'profile' && (
+        <ProfilePage key={user?.id}
+          user={user}
+          onNavigate={navigateTo}
+          onLogout={handleLogout}
         />
       )}
 
@@ -1191,7 +1263,7 @@ export default function App() {
       </footer>
 
       {/* AI Personal Stylist Assistant Floating Widget */}
-      {currentPage !== 'stylist' && currentPage !== 'auth' && (
+      {user && currentPage !== 'stylist' && currentPage !== 'auth' && (
         <StylistChat
           currentImage={outputImage}
           personImage={personImage}

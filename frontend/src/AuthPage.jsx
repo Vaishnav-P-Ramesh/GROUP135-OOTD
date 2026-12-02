@@ -1,3 +1,4 @@
+import { apiFetch } from './api';
 import React, { useState } from 'react';
 import { User, Mail, Lock, Eye, EyeOff, ArrowRight, Sparkles, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
@@ -49,13 +50,18 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
 
           if (error) throw error;
 
+          if (!data.session) {
+            setSuccessMessage('Check your email to confirm your account, then sign in.');
+            return;
+          }
+
           const userObj = {
-            id: data.user?.id || 'supabase-user',
+            id: data.session.user.id,
             name: name.trim(),
             email: email.trim()
           };
 
-          const token = data.session?.access_token || 'supabase-session';
+          const token = data.session.access_token;
           localStorage.setItem('ootd_auth_token', token);
           setSuccessMessage('Supabase registration successful! Welcome to OOTD.');
           
@@ -97,7 +103,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
         ? { name: name.trim(), email: email.trim(), password }
         : { email: email.trim(), password };
 
-      const response = await fetch(endpoint, {
+      const response = await apiFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)

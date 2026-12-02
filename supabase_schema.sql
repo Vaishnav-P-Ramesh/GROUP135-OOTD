@@ -17,15 +17,19 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
 -- Profiles security policies
-CREATE POLICY "Public profiles are viewable by everyone" 
-  ON public.profiles FOR SELECT 
-  USING (true);
+DROP POLICY IF EXISTS "Public profiles are viewable by everyone" ON public.profiles;
+DROP POLICY IF EXISTS "Users can view their own profile" ON public.profiles;
+CREATE POLICY "Users can view their own profile"
+  ON public.profiles FOR SELECT TO authenticated
+  USING (auth.uid() = id);
 
-CREATE POLICY "Users can insert their own profile" 
+DROP POLICY IF EXISTS "Users can insert their own profile" ON public.profiles;
+CREATE POLICY "Users can insert their own profile"
   ON public.profiles FOR INSERT 
   WITH CHECK (auth.uid() = id);
 
-CREATE POLICY "Users can update their own profile" 
+DROP POLICY IF EXISTS "Users can update their own profile" ON public.profiles;
+CREATE POLICY "Users can update their own profile"
   ON public.profiles FOR UPDATE 
   USING (auth.uid() = id);
 
@@ -44,15 +48,18 @@ CREATE TABLE IF NOT EXISTS public.saved_looks (
 ALTER TABLE public.saved_looks ENABLE ROW LEVEL SECURITY;
 
 -- Saved looks security policies (Users can only see and manage their own looks)
-CREATE POLICY "Users can view own saved looks" 
+DROP POLICY IF EXISTS "Users can view own saved looks" ON public.saved_looks;
+CREATE POLICY "Users can view own saved looks"
   ON public.saved_looks FOR SELECT 
   USING (auth.uid() = user_id);
 
-CREATE POLICY "Users can insert own saved looks" 
+DROP POLICY IF EXISTS "Users can insert own saved looks" ON public.saved_looks;
+CREATE POLICY "Users can insert own saved looks"
   ON public.saved_looks FOR INSERT 
   WITH CHECK (auth.uid() = user_id);
 
-CREATE POLICY "Users can delete own saved looks" 
+DROP POLICY IF EXISTS "Users can delete own saved looks" ON public.saved_looks;
+CREATE POLICY "Users can delete own saved looks"
   ON public.saved_looks FOR DELETE 
   USING (auth.uid() = user_id);
 
@@ -74,3 +81,5 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+ALTER TABLE public.saved_looks ADD COLUMN IF NOT EXISTS product_url TEXT;

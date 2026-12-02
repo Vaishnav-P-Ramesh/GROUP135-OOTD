@@ -1,3 +1,4 @@
+import { apiFetch } from './api';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Sparkles,
@@ -41,7 +42,7 @@ export default function StylistChat({
 
   useEffect(() => {
     if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
+      messagesEndRef.current.scrollIntoView({ behavior: 'auto' });
     }
   }, [messages, isOpen]);
 
@@ -99,7 +100,7 @@ export default function StylistChat({
     setLoading(true);
 
     try {
-      const response = await fetch('/api/stylist/chat', {
+      const response = await apiFetch('/api/stylist/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
