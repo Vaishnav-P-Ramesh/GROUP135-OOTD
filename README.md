@@ -54,9 +54,6 @@ In addition to virtual try-on, **Aura**, the built-in AI Stylist powered by mult
   - Automatic fallback to local SQLite database with PBKDF2 hashing when working completely offline.
   - Dedicated Sign In & Sign Up pages with quick demo access and wardrobe persistence ("Save Look").
 
-- **⚡ Neo-Brutalist Aesthetic**:
-  - High-contrast, tactile UI inspired by [Restless.ai](https://www.restless.ai/) (`#fff67c` neon yellow, `#141414` deep ink, paper cards, and custom medallion brand navigation).
-
 ---
 
 ## 🏗️ Architecture & Stack
