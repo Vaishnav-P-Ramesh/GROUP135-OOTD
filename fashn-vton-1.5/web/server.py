@@ -182,7 +182,10 @@ class StudioHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(200)
         self.send_header("Access-Control-Allow-Origin", "*")
-        if self.headers.get("Origin") == "https://frontend-murex-three-37.vercel.app":
+        if self.headers.get("Origin") in (
+            "https://ootd-tryon.vercel.app",
+            "https://frontend-murex-three-37.vercel.app",
+        ):
             self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")

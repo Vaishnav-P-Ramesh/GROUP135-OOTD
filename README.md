@@ -9,7 +9,7 @@
 
 ## 🌐 Live Deployment
 
-- **Production URL**: [https://frontend-murex-three-37.vercel.app](https://frontend-murex-three-37.vercel.app)
+- **Production URL**: [https://ootd-tryon.vercel.app](https://ootd-tryon.vercel.app)
 - **Frontend & Stylist Serverless API**: Vercel (`frontend/vercel.json` + `frontend/api/stylist/chat.js`)
 - **Auth & Wardrobe Database**: [Supabase Cloud](https://supabase.com) (PostgreSQL + Row-Level Security + Supabase Auth, with local SQLite fallback)
 - **Virtual Try-On Inference**: Local GPU model server (`fashn-vton-1.5/web/server.py`)
@@ -59,7 +59,7 @@ Alongside virtual try-on, **Aura**, the built-in AI Stylist powered by Google Ge
 
 - **🔒 Local GPU Inference & Hybrid Vercel Bridge**:
   - Photos and garments are processed privately on your local GPU by `server.py`.
-  - When visiting the deployed Vercel origin (`https://frontend-murex-three-37.vercel.app`) without a custom `VITE_API_URL`, [`frontend/src/api.js`](frontend/src/api.js) automatically routes `/api/tryon` and `/api/fetch-garment` to your local GPU server on `http://127.0.0.1:7860` (with Private Network Access CORS headers enabled in `server.py`), while `/api/stylist/chat` runs on Vercel's serverless API.
+  - When visiting the deployed Vercel origin (`https://ootd-tryon.vercel.app`) without a custom `VITE_API_URL`, [`frontend/src/api.js`](frontend/src/api.js) automatically routes `/api/tryon` and `/api/fetch-garment` to your local GPU server on `http://127.0.0.1:7860` (with Private Network Access CORS headers enabled in `server.py`), while `/api/stylist/chat` runs on Vercel's serverless API.
 
 ---
 
