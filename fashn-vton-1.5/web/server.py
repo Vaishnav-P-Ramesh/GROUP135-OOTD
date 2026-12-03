@@ -182,6 +182,8 @@ class StudioHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(200)
         self.send_header("Access-Control-Allow-Origin", "*")
+        if self.headers.get("Origin") == "https://frontend-murex-three-37.vercel.app":
+            self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.end_headers()
@@ -322,29 +324,16 @@ class StudioHandler(BaseHTTPRequestHandler):
 
                 user_message = payload.get("message", "How do I style this outfit?")
                 image_data = payload.get("image", None)
-                api_key = payload.get("apiKey") or os.environ.get("GEMINI_API_KEY")
+                api_key = os.environ.get("GEMINI_API_KEY")
 
                 if not api_key:
                     self._send_json(400, {
-                        "error": "No Gemini API key provided. Please provide your Gemini API key in the stylist panel or set the GEMINI_API_KEY environment variable."
+                        "error": "The stylist is temporarily unavailable. Please try again later."
                     })
                     return
 
                 # Construct Gemini request
-                system_instruction = (
-                    "You are Aura, an elite, chic, and encouraging personal fashion stylist and image consultant for OOTD. "
-                    "TONE & STYLE RULES: "
-                    "1. Sound natural, chic, and discerning, like a top-tier personal stylist. "
-                    "2. If asked to rate or critique an outfit, format strictly as follows:\n"
-                    "Rating: X/10\n\n"
-                    "• What Works: 1 concise sentence highlighting what is right (color, silhouette, vibe).\n"
-                    "• What Needs Work: 1 concise sentence explaining what is wrong (proportions, contrast, footwear clash).\n"
-                    "• Quick Fix: 1 actionable sentence to instantly elevate the look.\n"
-                    "3. If asked for specific styling elements (jewelry, shoes, bags, colors), answer strictly for those items without forcing unrelated categories. "
-                    "4. If listing multiple elements or recommendations, place each item on its own separate line starting with '• '. "
-                    "5. ABSOLUTELY NEVER use markdown asterisks (no '**', no '*'). Plain natural text only. "
-                    "6. Keep total output very concise and scannable."
-                )
+                system_instruction = 'You are Aura, a friendly fashion stylist. Answer in one to three bullet points, under 40 words total. Use plain everyday words. Give one specific tip per bullet. Skip greetings, headings and summaries. For an outfit rating only, first write Rating: X/10 on its own line, then the bullets. Never invent details you cannot see.'
 
                 parts = []
                 if image_data:
@@ -395,16 +384,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 }
 
                 # Comprehensive fallback list prioritized by lowest latency and current free tier availability
-                fallback_models = [
-                    "gemini-3.1-flash-lite",
-                    "gemini-3-flash-preview",
-                    "gemini-3.5-flash-lite",
-                    "gemini-flash-lite-latest",
-                    "gemini-3.8-flash",
-                    "gemini-3.5-flash",
-                    "gemini-flash-latest",
-                    "gemini-2.5-flash"
-                ]
+                fallback_models = ["gemini-flash-lite-latest", "gemini-flash-latest"]
 
                 reply_text = ""
                 last_error = None
@@ -486,7 +466,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 if reply_text:
                     self._send_json(200, {"success": True, "reply": clean_stylist_text(reply_text)})
                 else:
-                    self._send_json(500, {"error": f"Gemini API error: {last_error or 'No response generated'}"})
+                    self._send_json(500, {"error": "The stylist could not reply. Please try again later."})
 
             except Exception as e:
                 import traceback

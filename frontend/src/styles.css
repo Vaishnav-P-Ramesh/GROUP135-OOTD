@@ -4667,3 +4667,8 @@ html { scroll-padding-block-start: 6rem; }
     transition-duration: .01ms !important;
   }
 }
+
+.stylist-feedback { margin:.25rem 0; padding-inline-start:1.25rem; white-space:normal; list-style:disc; }
+.stylist-feedback li + li { margin-top:.3rem; }
+.attached-thumb.generated-preview { width:64px; height:82px; flex-shrink:0; }
+.attached-thumb.generated-preview img { width:100%; height:100%; object-fit:contain; }

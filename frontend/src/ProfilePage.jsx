@@ -1,3 +1,4 @@
+import StylistFeedback from './StylistFeedback';
 import { apiFetch } from './api';
 import React, { useState, useEffect, useCallback } from 'react';
 import { User, Sparkles, Shirt, Calendar, Trash2, ArrowLeft, ExternalLink, RefreshCw, Star, CheckCircle2 } from 'lucide-react';
@@ -168,7 +169,6 @@ export default function ProfilePage({ user, onNavigate, onLogout }) {
             <div className="profile-info">
               <div className="profile-badge-row">
                 <span className="badge-member">⚡ MEMBER</span>
-                <span className="badge-provider">{supabase ? 'SUPABASE AUTH' : 'LOCAL ACCOUNT'}</span>
               </div>
               <h1 className="profile-user-name">{user?.name || 'Fashion Explorer'}</h1>
               <p className="profile-user-email">{user?.email}</p>
@@ -373,7 +373,7 @@ export default function ProfilePage({ user, onNavigate, onLogout }) {
                 {selectedLook.critique && (
                   <div className="modal-critique-box">
                     <h4>Stylist Feedback</h4>
-                    <p>{selectedLook.critique}</p>
+                    <StylistFeedback text={selectedLook.critique} />
                   </div>
                 )}
 

@@ -1,3 +1,4 @@
+import StylistFeedback from './StylistFeedback';
 import { apiFetch } from './api';
 import React, { useState, useRef, useEffect } from 'react';
 import StylistChat from './StylistChat';
@@ -37,6 +38,17 @@ export default function App() {
   }
   const [outputImage, setOutputImage] = useState(null);
 
+  useEffect(() => {
+    if (!user?.id) return;
+    try {
+      const result = JSON.parse(sessionStorage.getItem(`ootd_latest_tryon_${user.id}`));
+      if (result?.image?.startsWith('data:image/')) {
+        setOutputImage(result.image);
+        setHistory([result]);
+      }
+    } catch { /* An unavailable or old cache should leave Studio usable. */ }
+  }, [user?.id]);
+
   // URL fetch states (garment from e-commerce link)
   const [garmentLinkUrl, setGarmentLinkUrl] = useState('');
   const [urlFetchLoading, setUrlFetchLoading] = useState(false);
@@ -52,6 +64,7 @@ export default function App() {
 
   // Stylist review states
   const [critique, setCritique] = useState(null);
+  const latestCritique = useRef(0);
   const [critiqueLoading, setCritiqueLoading] = useState(false);
   const [stylistOpen, setStylistOpen] = useState(false);
 
@@ -124,7 +137,7 @@ export default function App() {
     const handleLocation = () => {
       const path = window.location.pathname;
       const hash = window.location.hash;
-      if (path === '/studio' || hash.includes('studio') || hash.includes('proof')) {
+      if (path.replace(/\/$/, '') === '/studio' || hash.includes('studio') || hash.includes('proof')) {
         // Studio is protected — gate handled by sessionChecked effect below
         setCurrentPage('studio');
       } else if (path === '/profile' || hash.includes('profile') || hash.includes('wardrobe')) {
@@ -254,18 +267,13 @@ export default function App() {
 
   // Update status message dynamically based on uploaded inputs
   useEffect(() => {
-    if (!loading) {
-      if (!personImage && !garmentImage) {
-        setStatusText('Load both frames to begin.');
-      } else if (!personImage) {
-        setStatusText('Load a person frame to continue.');
-      } else if (!garmentImage) {
-        setStatusText('Load a garment frame to continue.');
-      } else {
-        setStatusText('Ready. Click "Develop try-on".');
-      }
+    if (!personImage || !garmentImage) {
+      setStatusText(!personImage && !garmentImage ? 'Add both photos to begin.' :
+        !personImage ? 'Add a person photo to continue.' : 'Add a garment photo to continue.');
+    } else {
+      setStatusText('Ready to try on your outfit.');
     }
-  }, [personImage, garmentImage, loading]);
+  }, [personImage, garmentImage]);
 
   const handleFileChange = (e, setter) => {
     const file = e.target.files?.[0];
@@ -289,7 +297,7 @@ export default function App() {
   const loadSample = async (type) => {
     try {
       setStatusText(`Loading sample ${type}...`);
-      const res = await apiFetch(`/api/sample/${type}`);
+      const res = await fetch(`/assets/sample-${type}.webp`);
       if (!res.ok) throw new Error('Sample not found');
       const blob = await res.blob();
       const reader = new FileReader();
@@ -299,7 +307,7 @@ export default function App() {
       };
       reader.readAsDataURL(blob);
     } catch (err) {
-      setStatusText(`Could not load sample ${type}. Ensure backend server is running.`);
+      setStatusText(`Could not load sample ${type}. Please try again.`);
     }
   };
 
@@ -376,8 +384,11 @@ export default function App() {
         }),
       });
 
+      if (!response.headers.get('content-type')?.includes('application/json')) {
+        throw new Error('The GPU service is unavailable. Please try again when it is connected.');
+      }
       const data = await response.json();
-      if (!response.ok || data.error) {
+      if (!response.ok || data.error || !data.output_image) {
         throw new Error(data.error || 'Server error during virtual try-on.');
       }
 
@@ -385,6 +396,11 @@ export default function App() {
       setHistory(previous => [...previous.filter(look => look.person === personImage).slice(-2),
         { person: personImage, image: data.output_image, category, productUrl }]);
       setOutputImage(data.output_image);
+      try {
+        sessionStorage.setItem(`ootd_latest_tryon_${user.id}`, JSON.stringify({
+          image: data.output_image, category, productUrl
+        }));
+      } catch { /* Keep the current result in memory if browser storage is full. */ }
       setStatusText('Your look is ready!');
       setTimeout(() => {
         proofRef.current?.scrollIntoView({ behavior: 'auto' });
@@ -403,10 +419,10 @@ export default function App() {
 
   const triggerStylistCritique = async (imageUrl) => {
     if (!imageUrl) return;
+    const requestId = ++latestCritique.current;
     setCritiqueLoading(true);
     setCritique(null);
 
-    const apiKey = localStorage.getItem('ootd_gemini_api_key') || '';
     try {
       const response = await apiFetch('/api/stylist/chat', {
         method: 'POST',
@@ -414,19 +430,19 @@ export default function App() {
         body: JSON.stringify({
           message: 'Rate this developed virtual try-on outfit out of 10. Tell me clearly what is right and what is wrong with the fit and combination.',
           image: imageUrl,
-          apiKey
         })
       });
       const resData = await response.json();
+      if (requestId !== latestCritique.current) return;
       if (response.ok && resData.success) {
         setCritique(resData.reply);
       } else {
         setCritique('Could not generate automatic critique. Ask Aura in the chat drawer!');
       }
     } catch (err) {
-      setCritique('Could not reach stylist for rating.');
+      if (requestId === latestCritique.current) setCritique('Could not reach stylist for rating.');
     } finally {
-      setCritiqueLoading(false);
+      if (requestId === latestCritique.current) setCritiqueLoading(false);
     }
   };
 
@@ -972,6 +988,7 @@ export default function App() {
                 </span>
               </button>
 
+
               {loading ? (
                 <div className="tryon-timer-block">
                   <div className="timer-stage-row">
@@ -1102,7 +1119,7 @@ export default function App() {
                           </div>
                         )}
                         <div className="proof-stylist-body">
-                          {bodyText}
+                          <StylistFeedback text={bodyText} />
                         </div>
                       </div>
                     );
@@ -1265,6 +1282,7 @@ export default function App() {
       {/* AI Personal Stylist Assistant Floating Widget */}
       {user && currentPage !== 'stylist' && currentPage !== 'auth' && (
         <StylistChat
+          critique={critique}
           currentImage={outputImage}
           personImage={personImage}
           garmentImage={garmentImage}

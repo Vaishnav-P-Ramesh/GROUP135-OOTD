@@ -63,7 +63,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
 
           const token = data.session.access_token;
           localStorage.setItem('ootd_auth_token', token);
-          setSuccessMessage('Supabase registration successful! Welcome to OOTD.');
+          setSuccessMessage('Account created. Welcome to OOTD.');
           
           setTimeout(() => {
             if (onAuthSuccess) onAuthSuccess(userObj, token);
@@ -87,7 +87,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
 
           const token = data.session.access_token;
           localStorage.setItem('ootd_auth_token', token);
-          setSuccessMessage('Supabase sign in successful! Welcome back.');
+          setSuccessMessage('Signed in. Welcome back.');
 
           setTimeout(() => {
             if (onAuthSuccess) onAuthSuccess(userObj, token);
@@ -154,7 +154,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
       });
       if (error) throw error;
     } catch (err) {
-      setErrorMessage(err.message || 'Google sign in failed. Ensure Google provider is enabled in Supabase.');
+      setErrorMessage('Google sign-in is unavailable. Try again or sign in with email.');
       setLoading(false);
     }
   };
@@ -166,7 +166,6 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onNavig
         <div className="auth-brand-kicker">
           <span className="auth-kicker-dot"></span>
           <span>{isSignUp ? 'New Member Registration' : 'Member Sign In'}</span>
-          <span className="auth-kicker-badge">⚡ Supabase Auth</span>
         </div>
 
         {/* Card Body */}

@@ -1,10 +1,10 @@
+import StylistFeedback from './StylistFeedback';
 import { apiFetch } from './api';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Sparkles,
   X,
   Send,
-  Key,
   Bot,
   User,
   Image as ImageIcon,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 
 export default function StylistChat({
+  critique,
   currentImage,
   personImage,
   garmentImage,
@@ -23,9 +24,6 @@ export default function StylistChat({
   const isControlled = externalIsOpen !== undefined;
   const isOpen = isControlled ? externalIsOpen : internalIsOpen;
   const setIsOpen = isControlled ? externalSetIsOpen : setInternalIsOpen;
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem('ootd_gemini_api_key') || '');
-  const [showKeyInput, setShowKeyInput] = useState(false);
-  const [tempKey, setTempKey] = useState('');
   const [inputMessage, setInputMessage] = useState('');
   const [uploadedImage, setUploadedImage] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -46,16 +44,6 @@ export default function StylistChat({
     }
   }, [messages, isOpen]);
 
-  const saveApiKey = (keyToSave) => {
-    const trimmed = keyToSave.trim();
-    setApiKey(trimmed);
-    if (trimmed) {
-      localStorage.setItem('ootd_gemini_api_key', trimmed);
-    } else {
-      localStorage.removeItem('ootd_gemini_api_key');
-    }
-    setShowKeyInput(false);
-  };
 
   const handlePhotoUpload = (e) => {
     const file = e.target.files?.[0];
@@ -68,6 +56,8 @@ export default function StylistChat({
     e.target.value = '';
   };
 
+  useEffect(() => { setUploadedImage(null); }, [currentImage]);
+
   const getEffectiveImage = () => {
     return uploadedImage || currentImage || garmentImage || personImage || null;
   };
@@ -78,10 +68,7 @@ export default function StylistChat({
 
     if (!query && !activeImage) return;
 
-    if (!apiKey) {
-      setShowKeyInput(true);
-      return;
-    }
+    if (loading) return;
 
     const promptText = query || "How should I style this look? Recommend shoes and accessories.";
 
@@ -105,8 +92,7 @@ export default function StylistChat({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: promptText,
-          image: activeImage,
-          apiKey: apiKey
+          image: activeImage
         })
       });
 
@@ -132,9 +118,7 @@ export default function StylistChat({
             time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           }
         ]);
-        if (data.error && (data.error.includes('API key') || data.error.includes('API_KEY_INVALID'))) {
-          setShowKeyInput(true);
-        }
+
       }
     } catch (err) {
       setMessages((prev) => [
@@ -195,17 +179,6 @@ export default function StylistChat({
             <div className="stylist-actions">
               <button
                 className="stylist-header-btn"
-                onClick={() => {
-                  setTempKey(apiKey);
-                  setShowKeyInput(!showKeyInput);
-                }}
-                title="Gemini API Key"
-                aria-label="Key Settings"
-              >
-                <Key size={14} />
-              </button>
-              <button
-                className="stylist-header-btn"
                 onClick={() => setIsOpen(false)}
                 title="Close"
                 aria-label="Close Stylist Chat"
@@ -214,33 +187,6 @@ export default function StylistChat({
               </button>
             </div>
           </div>
-
-          {/* API Key Banner / Config */}
-          {showKeyInput && (
-            <div className="stylist-key-banner">
-              <div className="key-banner-head">
-                <Key size={14} />
-                <span>Google Gemini API Key</span>
-              </div>
-              <p className="key-banner-hint">
-                Saved in your browser. Free key from <a href="https://aistudio.google.com/" target="_blank" rel="noreferrer">AI Studio</a>.
-              </p>
-              <div className="key-input-row">
-                <input
-                  type="password"
-                  placeholder="Paste AIzaSy... key"
-                  value={tempKey}
-                  onChange={(e) => setTempKey(e.target.value)}
-                />
-                <button
-                  className="btn-save-key"
-                  onClick={() => saveApiKey(tempKey)}
-                >
-                  Save
-                </button>
-              </div>
-            </div>
-          )}
 
           {/* Chat Messages */}
           <div className="stylist-messages">
@@ -260,7 +206,7 @@ export default function StylistChat({
                       <img src={msg.imagePreview} alt="Attached outfit" />
                     </div>
                   )}
-                  <p className="bubble-text">{msg.text}</p>
+                  <div className="bubble-text">{msg.role === 'assistant' && !msg.isError ? <StylistFeedback text={msg.text} /> : msg.text}</div>
                   <span className="bubble-time">{msg.time}</span>
                 </div>
                 {msg.role === 'user' && (
@@ -288,12 +234,14 @@ export default function StylistChat({
           {/* Attached Image Bar (Preview if uploaded or inherited) */}
           {(uploadedImage || currentFrame) && (
             <div className="stylist-attached-tray">
-              <div className="attached-thumb">
-                <img src={uploadedImage || currentImage || garmentImage || personImage} alt="Active preview" />
+              <div className={currentImage && !uploadedImage ? "attached-thumb generated-preview" : "attached-thumb"}>
+                <img src={uploadedImage || currentImage || garmentImage || personImage} alt={currentImage && !uploadedImage ? "Your latest generated outfit" : "Attached outfit"} />
               </div>
               <div className="attached-info">
-                <span>{uploadedImage ? 'Custom uploaded photo' : `Active studio ${currentFrame}`}</span>
-                <small>Attached to next question</small>
+                <span>{uploadedImage ? 'Custom uploaded photo' : currentImage ? 'Your latest try-on' : currentFrame}</span>
+                {currentImage && !uploadedImage && critique
+                  ? <StylistFeedback text={critique} />
+                  : <small>Attached to next question</small>}
               </div>
               {uploadedImage && (
                 <button

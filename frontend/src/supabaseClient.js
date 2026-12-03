@@ -1,8 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
 // Read credentials from Vite env or fallback to project defaults
-const defaultUrl = 'https://bfmkwqdaysabcpiwmpjc.supabase.co';
-const defaultKey = 'sb_publishable_KojimCurIgyP1gOONnLUpQ_sjeUrjcu';
+import { defaultUrl, defaultKey } from './supabaseDefaults.js';
 
 const envUrl = import.meta.env.VITE_SUPABASE_URL || '';
 const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';

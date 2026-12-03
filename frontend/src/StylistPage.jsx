@@ -1,3 +1,4 @@
+import StylistFeedback from './StylistFeedback';
 import { apiFetch } from './api';
 import React, { useState, useRef, useEffect } from 'react';
 import {
@@ -19,33 +20,23 @@ export default function StylistPage({
   critique,
   onNavigate
 }) {
-  const [activeImage, setActiveImage] = useState(
-    currentImage || garmentImage || personImage || '/assets/sample-person.webp'
-  );
+
   const [inputMessage, setInputMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [uploadedImage, setUploadedImage] = useState(null);
   const fileInputRef = useRef(null);
   const chatBottomRef = useRef(null);
 
-  const apiKey = localStorage.getItem('ootd_gemini_api_key') || '';
 
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      text: "Hello! I am Aura, your personal AI stylist.\n\nI can rate your outfit, analyze your silhouette, recommend matching shoes, and suggest the best accessories and layers.\n\nSelect a styling goal below or type any question!",
+      text: "Ask about fit, colors, or what to wear with your outfit.",
       time: 'Just now'
     }
   ]);
 
-  // Keep activeImage synced if props update
-  useEffect(() => {
-    if (currentImage) {
-      setActiveImage(currentImage);
-    } else if (garmentImage) {
-      setActiveImage(garmentImage);
-    }
-  }, [currentImage, garmentImage]);
+  const activeImage = uploadedImage || currentImage || garmentImage || personImage;
 
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'auto' });
@@ -56,7 +47,7 @@ export default function StylistPage({
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (event) => {
-      setActiveImage(event.target.result);
+
       setUploadedImage(event.target.result);
     };
     reader.readAsDataURL(file);
@@ -67,7 +58,7 @@ export default function StylistPage({
     const query = (textToSend || inputMessage).trim();
     const targetImage = uploadedImage || activeImage;
 
-    if (!query && !targetImage) return;
+    if (loading || (!query && !targetImage)) return;
 
     const promptText = query || "Please evaluate this outfit and give me styling advice.";
 
@@ -80,7 +71,6 @@ export default function StylistPage({
 
     setMessages((prev) => [...prev, userMsg]);
     setInputMessage('');
-    setUploadedImage(null);
     setLoading(true);
 
     try {
@@ -90,7 +80,6 @@ export default function StylistPage({
         body: JSON.stringify({
           message: promptText,
           image: targetImage,
-          apiKey
         })
       });
 
@@ -181,7 +170,7 @@ export default function StylistPage({
         <div className="stylist-outfit-panel">
           <div className="stylist-panel-card">
             <div className="stylist-panel-header">
-              <span>Active Look for Analysis</span>
+              <span>{currentImage && !uploadedImage ? 'Your latest try-on' : 'Outfit for feedback'}</span>
               <button
                 type="button"
                 className="text-btn"
@@ -211,6 +200,8 @@ export default function StylistPage({
               onChange={handleFileUpload}
             />
 
+            {currentImage && !uploadedImage && critique &&
+              <div className="outfit-feedback"><StylistFeedback text={critique} /></div>}
             <div className="stylist-frame-footer">
               <button
                 type="button"
@@ -298,7 +289,7 @@ export default function StylistPage({
                         <img src={msg.imagePreview} alt="Attached frame" />
                       </div>
                     )}
-                    <div className="console-bubble-text">{msg.text}</div>
+                    <div className="console-bubble-text">{msg.role === 'assistant' && !msg.isError ? <StylistFeedback text={msg.text} /> : msg.text}</div>
                     <span className="console-bubble-time">{msg.time}</span>
                   </div>
                 </div>
@@ -340,7 +331,7 @@ export default function StylistPage({
               <button
                 type="submit"
                 className="console-send-btn"
-                disabled={loading || !inputMessage.trim()}
+                disabled={loading || (!inputMessage.trim() && !activeImage)}
                 aria-label="Send message"
               >
                 <Send size={15} />
